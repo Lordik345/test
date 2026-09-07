@@ -1,283 +1,347 @@
--- [[ TSB ULTIMATE: GOD SHREDDER V8 ]] --
+-- [[ Steal an Egg — Custom Modern Hub ]] --
 
-local KEY_TO_ENTER = "TOP"
+local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/shlexware/Orion/main/source')))()
+local Window = OrionLib:MakeWindow({
+    Name = "⚡ STEAL AN EGG | Premium Hub", 
+    HidePremium = false, 
+    SaveConfig = true, 
+    ConfigFolder = "StealAnEggConfig",
+    IntroEnabled = true,
+    IntroText = "Скрипт Загружен!",
+    IntroIcon = "rbxassetid://4483345998"
+})
 
-local function startHub()
-    local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
-    local Players = game:GetService("Players")
-    local RunService = game:GetService("RunService")
-    local VirtualInputManager = game:GetService("VirtualInputManager")
-    local LocalPlayer = Players.LocalPlayer
-    local Camera = workspace.CurrentCamera
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
 
-    local Settings = {
-        AutoFarm = false,
-        AutoTargetSwitch = true,
-        Target = nil,
-        AutoSkills = false,
-        
-        -- Ювелирная настройка хитбокса
-        FarmDistance = 2.0,     -- Идеальная дистанция для сбривания
-        HeightOffset = 0.8,     -- Пробитие блока сверху
-        
-        Fly = false,
-        FlySpeed = 60,
-
-        -- Aim & FOV
-        AutoLock = false,
-        LockSmoothness = 0.4,
-        ShowFOV = false,
-        FOVRadius = 160,
-
-        -- Защита
-        AntiStun = true,
-        IsBlocking = false
-    }
-
-    local FOVCircle = Drawing.new("Circle")
-    FOVCircle.Thickness = 2
-    FOVCircle.Color = Color3.fromRGB(0, 255, 150)
-    FOVCircle.Filled = false
-    FOVCircle.Transparency = 0.9
-    FOVCircle.Visible = false
-
-    -- Ультрабыстрый поиск живой цели
-    local function getBestTarget()
-        local myChar = LocalPlayer.Character
-        if not myChar or not myChar:FindFirstChild("HumanoidRootPart") then return nil end
-        local myPos = myChar.HumanoidRootPart.Position
-
-        local bestTarget = nil
-        local minDist = math.huge
-
-        for _, player in pairs(Players:GetPlayers()) do
-            if player ~= LocalPlayer and player.Character then
-                local hum = player.Character:FindFirstChildOfClass("Humanoid")
-                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
-
-                if hum and hum.Health > 0 and hrp then
-                    local dist = (myPos - hrp.Position).Magnitude
-                    if dist < minDist then
-                        minDist = dist
-                        bestTarget = player
-                    end
-                end
+-- Функция поиска игрока по части имени
+local function GetPlayerByName(name)
+    if name == "" then return nil end
+    name = string.lower(name)
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            if string.find(string.lower(player.Name), name) or string.find(string.lower(player.DisplayName), name) then
+                return player
             end
-        end
-        return bestTarget
-    end
-
-    local Window = Rayfield:CreateWindow({
-        Name = "TSB GOD SHREDDER | V8 ZERO-DELAY",
-        LoadingTitle = "Engine Initialized...",
-        LoadingSubtitle = "Maximum DPS & Zero Lag",
-        ConfigurationSaving = { Enabled = false }
-    })
-
-    local FarmTab = Window:CreateTab("Auto Farm", "zap")
-    local CombatTab = Window:CreateTab("Combat Lock", "crosshair")
-    local MoveTab = Window:CreateTab("Movement", "move")
-
-    FarmTab:CreateToggle({
-        Name = "⚡ SHREDDER ENGINE (Быстрый Фарм)",
-        CurrentValue = false,
-        Callback = function(v) Settings.AutoFarm = v end
-    })
-
-    FarmTab:CreateToggle({
-        Name = "🔄 Auto Target Switch (Авто-смена целей)",
-        CurrentValue = true,
-        Callback = function(v) Settings.AutoTargetSwitch = v end
-    })
-
-    FarmTab:CreateToggle({
-        Name = "🔥 Auto Skills (Быстрый спам 1-4)",
-        CurrentValue = false,
-        Callback = function(v) Settings.AutoSkills = v end
-    })
-
-    FarmTab:CreateSlider({
-        Name = "Дистанция привязки",
-        Range = {0.5, 5},
-        Increment = 0.1,
-        CurrentValue = 2.0,
-        Callback = function(v) Settings.FarmDistance = v end
-    })
-
-    FarmTab:CreateSlider({
-        Name = "Высота (Пробитие Блока)",
-        Range = {-1, 5},
-        Increment = 0.1,
-        CurrentValue = 0.8,
-        Callback = function(v) Settings.HeightOffset = v end
-    })
-
-    -- COMBAT LOCK
-    CombatTab:CreateToggle({
-        Name = "Auto Lock (Захват Камеры)",
-        CurrentValue = false,
-        Callback = function(v) Settings.AutoLock = v end
-    })
-
-    CombatTab:CreateToggle({
-        Name = "Показывать круг FOV",
-        CurrentValue = false,
-        Callback = function(v) Settings.ShowFOV = v end
-    })
-
-    CombatTab:CreateSlider({
-        Name = "Радиус FOV",
-        Range = {50, 800},
-        Increment = 10,
-        CurrentValue = 160,
-        Callback = function(v) Settings.FOVRadius = v end
-    })
-
-    -- MOVEMENT
-    MoveTab:CreateToggle({
-        Name = "Fly (Полёт)",
-        CurrentValue = false,
-        Callback = function(v) Settings.Fly = v end
-    })
-
-    -- Логика мгновенной авто-смены целей
-    task.spawn(function()
-        while task.wait(0.05) do
-            if Settings.AutoFarm and Settings.AutoTargetSwitch then
-                local valid = false
-                if Settings.Target and Settings.Target.Parent and Settings.Target.Character then
-                    local hum = Settings.Target.Character:FindFirstChildOfClass("Humanoid")
-                    if hum and hum.Health > 0 then
-                        valid = true
-                    end
-                end
-
-                if not valid then
-                    Settings.Target = getBestTarget()
-                end
-            end
-        end
-    end)
-
-    -- Анти-стан (Мгновенная срезка комбо)
-    local function bindAntiStun(char)
-        local hum = char:WaitForChild("Humanoid", 5)
-        if hum then
-            hum.HealthChanged:Connect(function()
-                if Settings.AntiStun and not Settings.IsBlocking then
-                    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.F, false, game)
-                    task.wait(0.15)
-                    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.F, false, game)
-                end
-            end)
         end
     end
-
-    if LocalPlayer.Character then bindAntiStun(LocalPlayer.Character) end
-    LocalPlayer.CharacterAdded:Connect(bindAntiStun)
-
-    -- УЛЬТРА-СКОРОСТНОЙ ПОТОК АТАКИ (SHREDDER STREAM)
-    task.spawn(function()
-        local skills = {Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four}
-        local skillIdx = 1
-
-        while true do
-            RunService.Heartbeat:Wait()
-            if Settings.AutoFarm and Settings.Target and Settings.Target.Character then
-                -- Удар M1
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-
-                -- Спам навыками
-                if Settings.AutoSkills then
-                    local key = skills[skillIdx]
-                    VirtualInputManager:SendKeyEvent(true, key, false, game)
-                    VirtualInputManager:SendKeyEvent(false, key, false, game)
-                    
-                    skillIdx = (skillIdx % #skills) + 1
-                end
-            end
-        end
-    end)
-
-    -- ГЛАВНЫЙ ЦИКЛ ПОЗИЦИОНИРОВАНИЯ (БЕЗ ЛАГОВ)
-    RunService.RenderStepped:Connect(function()
-        FOVCircle.Visible = Settings.ShowFOV
-        FOVCircle.Radius = Settings.FOVRadius
-        FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-
-        local char = LocalPlayer.Character
-        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
-        local hrp = char.HumanoidRootPart
-
-        -- Отключение физики коллизий для идеального «залипания»
-        if Settings.AutoFarm then
-            for _, p in pairs(char:GetChildren()) do
-                if p:IsA("BasePart") then p.CanCollide = false end
-            end
-        end
-
-        -- Привязка хитбокса и моментальный разворот
-        if Settings.AutoFarm and Settings.Target and Settings.Target.Character then
-            local targetHRP = Settings.Target.Character:FindFirstChild("HumanoidRootPart")
-
-            if targetHRP then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                
-                -- Рассчитываем точку строго за спиной врага с учётом высоты
-                local targetCF = targetHRP.CFrame
-                local shredPos = targetCF.Position - (targetCF.LookVector * Settings.FarmDistance) + Vector3.new(0, Settings.HeightOffset, 0)
-                
-                -- Жесткий замок позиции на цель
-                hrp.CFrame = CFrame.new(shredPos, targetHRP.Position)
-            end
-        end
-
-        -- Auto Lock (Камера)
-        if Settings.AutoLock and Settings.Target and Settings.Target.Character then
-            local tHRP = Settings.Target.Character:FindFirstChild("HumanoidRootPart")
-            if tHRP then
-                Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, tHRP.Position), Settings.LockSmoothness)
-            end
-        end
-    end)
+    return nil
 end
 
--- GUI Ввода Ключа
-local ScreenGui = Instance.new("ScreenGui", (gethui and gethui()) or game.CoreGui)
-local Frame = Instance.new("Frame", ScreenGui)
-Frame.Size = UDim2.new(0, 240, 0, 120)
-Frame.Position = UDim2.new(0.5, -120, 0.5, -60)
-Frame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-Frame.BorderSizePixel = 0
+-- ================= ЛОГИКА ПОЛЕТА (FLY) =================
+local flying = false
+local flySpeed = 50
+local bodyVel, bodyGyro
+local renderConnection
 
-local Title = Instance.new("TextLabel", Frame)
-Title.Size = UDim2.new(1, 0, 0, 30)
-Title.Text = "Введите Ключ"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.BackgroundTransparency = 1
+local function setFly(state)
+    flying = state
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
 
-local Input = Instance.new("TextBox", Frame)
-Input.Size = UDim2.new(0.8, 0, 0, 30)
-Input.Position = UDim2.new(0.1, 0, 0.35, 0)
-Input.PlaceholderText = "Ключ..."
-Input.Text = ""
-Input.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-Input.TextColor3 = Color3.fromRGB(255, 255, 255)
+    if not root or not humanoid then return end
 
-local Btn = Instance.new("TextButton", Frame)
-Btn.Size = UDim2.new(0.8, 0, 0, 30)
-Btn.Position = UDim2.new(0.1, 0, 0.68, 0)
-Btn.Text = "Войти"
-Btn.BackgroundColor3 = Color3.fromRGB(0, 180, 120)
-Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    if flying then
+        humanoid.PlatformStand = true
 
-Btn.MouseButton1Click:Connect(function()
-    if Input.Text == KEY_TO_ENTER then
-        ScreenGui:Destroy()
-        startHub()
+        bodyVel = Instance.new("BodyVelocity")
+        bodyVel.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        bodyVel.Velocity = Vector3.zero
+        bodyVel.Parent = root
+
+        bodyGyro = Instance.new("BodyGyro")
+        bodyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+        bodyGyro.P = 9e4
+        bodyGyro.CFrame = root.CFrame
+        bodyGyro.Parent = root
+
+        renderConnection = RunService.RenderStepped:Connect(function()
+            if not flying or not root or not humanoid then return end
+            local camera = workspace.CurrentCamera
+            local moveDir = humanoid.MoveDirection
+            bodyGyro.CFrame = camera.CFrame
+
+            if moveDir.Magnitude > 0 then
+                local flyDir = (camera.CFrame.LookVector * -moveDir.Z + camera.CFrame.RightVector * moveDir.X).Unit
+                bodyVel.Velocity = flyDir * flySpeed
+            else
+                bodyVel.Velocity = Vector3.zero
+            end
+        end)
     else
-        Input.Text = ""
-        Input.PlaceholderText = "Неверный ключ!"
+        if renderConnection then renderConnection:Disconnect() end
+        if bodyVel then bodyVel:Destroy() end
+        if bodyGyro then bodyGyro:Destroy() end
+        humanoid.PlatformStand = false
     end
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if flying then setFly(false) end
 end)
+
+-- ================= ВКЛАДКА 1: ПОЛЕТ (FLY) =================
+local FlyTab = Window:MakeTab({
+    Name = "🚀 Полет (Fly)",
+    Icon = "rbxassetid://4483345998",
+    PremiumOnly = false
+})
+
+FlyTab:AddSection({ Name = "Управление полетом" })
+
+FlyTab:AddToggle({
+    Name = "Включить Fly (Без лагов)",
+    Default = false,
+    Callback = function(Value)
+        setFly(Value)
+    end    
+})
+
+FlyTab:AddSlider({
+    Name = "Скорость полета",
+    Min = 20,
+    Max = 300,
+    Default = 50,
+    Color = Color3.fromRGB(255, 170, 0),
+    Increment = 5,
+    ValueName = "Скорость",
+    Callback = function(Value)
+        flySpeed = Value
+    end    
+})
+
+-- ================= ВКЛАДКА 2: ИГРОКИ (PLAYER TP) =================
+local PlayerTab = Window:MakeTab({
+    Name = "👤 Игроки",
+    Icon = "rbxassetid://4483345998",
+    PremiumOnly = false
+})
+
+PlayerTab:AddSection({ Name = "Управление и Телепорты к Игрокам" })
+
+local targetPlayerName = ""
+
+PlayerTab:AddTextbox({
+    Name = "Никнейм игрока (или часть ника)",
+    Default = "",
+    TextDisappear = false,
+    Callback = function(Value)
+        targetPlayerName = Value
+    end
+})
+
+PlayerTab:AddButton({
+    Name = "Телепортироваться К игроку",
+    Callback = function()
+        local target = GetPlayerByName(targetPlayerName)
+        if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+            local myChar = LocalPlayer.Character
+            if myChar and myChar:FindFirstChild("HumanoidRootPart") then
+                myChar.HumanoidRootPart.CFrame = target.Character.HumanoidRootPart.CFrame * CFrame.new(0, 3, 0)
+                OrionLib:MakeNotification({
+                    Name = "Успешно!",
+                    Content = "Вы телепортированы к " .. target.Name,
+                    Image = "rbxassetid://4483345998",
+                    Time = 3
+                })
+            end
+        else
+            OrionLib:MakeNotification({
+                Name = "Ошибка",
+                Content = "Игрок не найден!",
+                Image = "rbxassetid://4483345998",
+                Time = 3
+            })
+        end
+    end
+})
+
+PlayerTab:AddButton({
+    Name = "Притянуть игрока К СЕБЕ",
+    Callback = function()
+        local target = GetPlayerByName(targetPlayerName)
+        if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+            local myChar = LocalPlayer.Character
+            if myChar and myChar:FindFirstChild("HumanoidRootPart") then
+                task.spawn(function()
+                    for i = 1, 15 do
+                        if target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+                            target.Character.HumanoidRootPart.CFrame = myChar.HumanoidRootPart.CFrame * CFrame.new(0, 0, -3)
+                        end
+                        task.wait(0.05)
+                    end
+                end)
+            end
+        end
+    end
+})
+
+_G.BringLoop = false
+PlayerTab:AddToggle({
+    Name = "Постоянно держать игрока у себя",
+    Default = false,
+    Callback = function(Value)
+        _G.BringLoop = Value
+        while _G.BringLoop do
+            task.wait(0.1)
+            if targetPlayerName ~= "" then
+                local target = GetPlayerByName(targetPlayerName)
+                local myChar = LocalPlayer.Character
+                if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") and myChar and myChar:FindFirstChild("HumanoidRootPart") then
+                    target.Character.HumanoidRootPart.CFrame = myChar.HumanoidRootPart.CFrame * CFrame.new(0, 0, -3)
+                end
+            end
+        end
+    end
+})
+
+-- ================= ВКЛАДКА 3: РЕДКИЕ ЯЙЦА =================
+local EggTab = Window:MakeTab({
+    Name = "🥚 Крутые яйца",
+    Icon = "rbxassetid://4483345998",
+    PremiumOnly = false
+})
+
+EggTab:AddSection({ Name = "Поиск и ТП к Ценным Яйцам" })
+
+local rareKeywords = {"gold", "diamond", "void", "mythic", "secret", "legendary", "huge", "rare", "dragon", "dark"}
+
+local function isRareEgg(objName)
+    local nameLower = string.lower(objName)
+    if not string.find(nameLower, "egg") then return false end
+    for _, kw in pairs(rareKeywords) do
+        if string.find(nameLower, kw) then return true end
+    end
+    return false
+end
+
+local function tpToBestEgg()
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+
+    local targetEgg = nil
+    for _, v in pairs(workspace:GetDescendants()) do
+        if (v:IsA("Model") or v:IsA("BasePart")) and isRareEgg(v.Name) then
+            targetEgg = v
+            break
+        end
+    end
+
+    if not targetEgg then
+        for _, v in pairs(workspace:GetDescendants()) do
+            if (v:IsA("Model") or v:IsA("BasePart")) and string.find(string.lower(v.Name), "egg") then
+                targetEgg = v
+                break
+            end
+        end
+    end
+
+    if targetEgg then
+        local eggPos = targetEgg:IsA("Model") and targetEgg:GetPivot() or targetEgg.CFrame
+        char.HumanoidRootPart.CFrame = eggPos * CFrame.new(0, 3, 0)
+        OrionLib:MakeNotification({
+            Name = "Яйцо найдено!",
+            Content = "Телепорт к: " .. targetEgg.Name,
+            Image = "rbxassetid://4483345998",
+            Time = 3
+        })
+    else
+        OrionLib:MakeNotification({
+            Name = "Ошибка",
+            Content = "Редких яиц на карте не найдено",
+            Image = "rbxassetid://4483345998",
+            Time = 3
+        })
+    end
+end
+
+EggTab:AddButton({
+    Name = "ТП к самому крутому яйцу",
+    Callback = function()
+        pcall(tpToBestEgg)
+    end
+})
+
+_G.AutoTpRare = false
+EggTab:AddToggle({
+    Name = "Авто-ТП к редким яйцам",
+    Default = false,
+    Callback = function(Value)
+        _G.AutoTpRare = Value
+        while _G.AutoTpRare do
+            task.wait(1.5)
+            pcall(tpToBestEgg)
+        end
+    end
+})
+
+-- ================= ВКЛАДКА 4: НАСТРОЙКИ ИГРОКА =================
+local CharTab = Window:MakeTab({
+    Name = "⚙️ Персонаж & База",
+    Icon = "rbxassetid://4483345998",
+    PremiumOnly = false
+})
+
+CharTab:AddSection({ Name = "Параметры игрока" })
+
+CharTab:AddSlider({
+    Name = "Скорость бега (WalkSpeed)",
+    Min = 16,
+    Max = 250,
+    Default = 16,
+    Color = Color3.fromRGB(0, 255, 127),
+    Increment = 2,
+    ValueName = "Скорость",
+    Callback = function(Value)
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+            LocalPlayer.Character.Humanoid.WalkSpeed = Value
+        end
+    end    
+})
+
+CharTab:AddSlider({
+    Name = "Высота прыжка (JumpPower)",
+    Min = 50,
+    Max = 200,
+    Default = 50,
+    Color = Color3.fromRGB(0, 191, 255),
+    Increment = 5,
+    ValueName = "Сила",
+    Callback = function(Value)
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+            LocalPlayer.Character.Humanoid.JumpPower = Value
+        end
+    end    
+})
+
+CharTab:AddSection({ Name = "Телепорты базы" })
+
+CharTab:AddButton({
+    Name = "Сохранить точку базы",
+    Callback = function()
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            _G.BaseCFrame = LocalPlayer.Character.HumanoidRootPart.CFrame
+            OrionLib:MakeNotification({
+                Name = "База сохранена",
+                Content = "Точка успешно установлена!",
+                Image = "rbxassetid://4483345998",
+                Time = 3
+            })
+        end
+    end
+})
+
+CharTab:AddButton({
+    Name = "Телепортироваться на базу",
+    Callback = function()
+        if _G.BaseCFrame and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            LocalPlayer.Character.HumanoidRootPart.CFrame = _G.BaseCFrame
+        end
+    end
+})
+
+-- Инициализация меню
+OrionLib:Init()
