@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local LocalPlayer = Players.LocalPlayer
@@ -31,22 +32,33 @@ local function startHub()
 		playerEsp = false,
 		npcEsp = false,
 		aimbot = false,
-		ignoreWalls = true,
-		targetNpc = true,
+		aimOnFire = true,
+		aimOnAds = true,
+		manualTriggerHeld = false,
+		showFov = true,
+		teamCheck = true,
+		ignoreWalls = false,
+		targetNpc = false,
 		minimized = false
 	}
 
 	local normalSpeed = 16
-	local boostedSpeed = 28
-	local fovRadius = 175
-	local smoothness = 0.24
-
-	local function getRoot(char)
-		return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart"))
-	end
+	local boostedSpeed = 26
+	local fovRadius = 110
+	local smoothness = 0.28
+	local baseFov = Camera and Camera.FieldOfView or 70
+	local isFiringOrTouching = false
+	local cachedNpcs = {}
 
 	local function getHumanoid(char)
 		return char and char:FindFirstChildOfClass("Humanoid")
+	end
+
+	local function applySpeed(hum, value)
+		if not hum then return end
+		pcall(function()
+			hum.WalkSpeed = value
+		end)
 	end
 
 	local function isAlive(model)
@@ -54,14 +66,132 @@ local function startHub()
 		return hum and hum.Health > 0
 	end
 
+	local function isSameTeam(plr)
+		if not state.teamCheck then return false end
+		if LocalPlayer.Team ~= nil and plr.Team ~= nil then
+			return LocalPlayer.Team == plr.Team
+		end
+		if LocalPlayer.TeamColor ~= nil and plr.TeamColor ~= nil and not LocalPlayer.Neutral and not plr.Neutral then
+			return LocalPlayer.TeamColor == plr.TeamColor
+		end
+		return false
+	end
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isFiringOrTouching = true
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isFiringOrTouching = false
+		end
+	end)
+
+	local function isAimingDownSights()
+		if not state.aimOnAds or not Camera then return false end
+		if Camera.FieldOfView < (baseFov - 4) then
+			return true
+		end
+		return false
+	end
+
+	task.spawn(function()
+		while task.wait(1.5) do
+			if not LocalPlayer or not LocalPlayer.Parent then break end
+			if Camera and Camera.FieldOfView >= 65 and Camera.FieldOfView <= 95 then
+				baseFov = Camera.FieldOfView
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while task.wait(2) do
+			if not LocalPlayer or not LocalPlayer.Parent then break end
+			local list = {}
+			if state.targetNpc or state.npcEsp then
+				for _, desc in ipairs(Workspace:GetDescendants()) do
+					if desc:IsA("Model") and desc ~= LocalPlayer.Character then
+						local hum = desc:FindFirstChildOfClass("Humanoid")
+						local hrp = desc:FindFirstChild("HumanoidRootPart")
+						if hum and hrp and hum.Health > 0 and not Players:GetPlayerFromCharacter(desc) then
+							table.insert(list, desc)
+						end
+					end
+				end
+			end
+			cachedNpcs = list
+		end
+	end)
+
 	local ScreenGui = Instance.new("ScreenGui")
 	ScreenGui.Name = "RobRushAllInOneGui"
 	ScreenGui.ResetOnSpawn = false
+	ScreenGui.IgnoreGuiInset = true
 	ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
+	local FovCircle = Instance.new("Frame")
+	FovCircle.Name = "AimFovCircle"
+	FovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+	FovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+	FovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+	FovCircle.BackgroundTransparency = 1
+	FovCircle.Visible = false
+	FovCircle.Parent = ScreenGui
+
+	local FovCorner = Instance.new("UICorner")
+	FovCorner.CornerRadius = UDim.new(1, 0)
+	FovCorner.Parent = FovCircle
+
+	local FovStroke = Instance.new("UIStroke")
+	FovStroke.Color = Color3.fromRGB(0, 220, 255)
+	FovStroke.Thickness = 1.5
+	FovStroke.Transparency = 0.25
+	FovStroke.Parent = FovCircle
+
+	local function updateFovVisual()
+		FovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+		FovCircle.Visible = state.aimbot and state.showFov
+	end
+
+	local TriggerBtn = Instance.new("TextButton")
+	TriggerBtn.Name = "AimTriggerBtn"
+	TriggerBtn.Size = UDim2.new(0, 84, 0, 84)
+	TriggerBtn.Position = UDim2.new(0.78, 0, 0.55, 0)
+	TriggerBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 46)
+	TriggerBtn.BackgroundTransparency = 0.2
+	TriggerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	TriggerBtn.Text = "AIM\nHOLD"
+	TriggerBtn.Font = Enum.Font.GothamBold
+	TriggerBtn.TextSize = 13
+	TriggerBtn.Active = true
+	TriggerBtn.Draggable = true
+	TriggerBtn.Visible = false
+	TriggerBtn.Parent = ScreenGui
+
+	local TriggerCorner = Instance.new("UICorner")
+	TriggerCorner.CornerRadius = UDim.new(1, 0)
+	TriggerCorner.Parent = TriggerBtn
+
+	TriggerBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			state.manualTriggerHeld = true
+			TriggerBtn.BackgroundColor3 = Color3.fromRGB(46, 139, 87)
+		end
+	end)
+
+	TriggerBtn.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			state.manualTriggerHeld = false
+			TriggerBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 46)
+		end
+	end)
+
 	local Main = Instance.new("Frame")
-	Main.Size = UDim2.new(0, 248, 0, 396)
-	Main.Position = UDim2.new(0.04, 0, 0.14, 0)
+	Main.Size = UDim2.new(0, 252, 0, 430)
+	Main.Position = UDim2.new(0.03, 0, 0.12, 0)
 	Main.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
 	Main.BorderSizePixel = 0
 	Main.Active = true
@@ -80,7 +210,7 @@ local function startHub()
 	Title.BackgroundTransparency = 1
 	Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 	Title.TextXAlignment = Enum.TextXAlignment.Left
-	Title.Text = "ROB RUSH | Delta Hub"
+	Title.Text = "ROB RUSH | Aim Trigger"
 	Title.Font = Enum.Font.GothamBold
 	Title.TextSize = 13
 	Title.Parent = Header
@@ -101,7 +231,7 @@ local function startHub()
 	Body.BackgroundTransparency = 1
 	Body.BorderSizePixel = 0
 	Body.ScrollBarThickness = 4
-	Body.CanvasSize = UDim2.new(0, 0, 0, 410)
+	Body.CanvasSize = UDim2.new(0, 0, 0, 620)
 	Body.Parent = Main
 
 	local Layout = Instance.new("UIListLayout")
@@ -118,12 +248,12 @@ local function startHub()
 		state.minimized = not state.minimized
 		Body.Visible = not state.minimized
 		MinBtn.Text = state.minimized and "+" or "-"
-		Main.Size = state.minimized and UDim2.new(0, 248, 0, 34) or UDim2.new(0, 248, 0, 396)
+		Main.Size = state.minimized and UDim2.new(0, 252, 0, 34) or UDim2.new(0, 252, 0, 430)
 	end)
 
 	local function addSection(labelText)
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -20, 0, 20)
+		lbl.Size = UDim2.new(1, -20, 0, 18)
 		lbl.BackgroundTransparency = 1
 		lbl.TextColor3 = Color3.fromRGB(150, 160, 185)
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -135,7 +265,7 @@ local function startHub()
 
 	local function addToggle(baseText, initial, callback)
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -20, 0, 33)
+		btn.Size = UDim2.new(1, -20, 0, 32)
 		btn.BackgroundColor3 = initial and Color3.fromRGB(46, 139, 87) or Color3.fromRGB(38, 38, 48)
 		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		btn.Text = baseText .. ": " .. (initial and "ON" or "OFF")
@@ -148,66 +278,158 @@ local function startHub()
 			current = not current
 			btn.BackgroundColor3 = current and Color3.fromRGB(46, 139, 87) or Color3.fromRGB(38, 38, 48)
 			btn.Text = baseText .. ": " .. (current and "ON" or "OFF")
-			callback(current)
+			callback(current, btn)
 		end)
+		return btn
 	end
 
-	addSection("Movement & Heist")
+	-- AIMBOT
+	addSection("Aimbot & Trigger")
 
-	addToggle("Noclip", false, function(v)
-		state.noclip = v
+	addToggle("Aimbot", false, function(v)
+		state.aimbot = v
+		TriggerBtn.Visible = v
+		updateFovVisual()
 	end)
 
-	addToggle("Instant Prompt", false, function(v)
-		state.instantPrompt = v
+	addToggle("On Fire / Touch", true, function(v)
+		state.aimOnFire = v
 	end)
 
-	addToggle("Speed (" .. boostedSpeed .. ")", false, function(v)
-		state.speed = v
-		local hum = getHumanoid(LocalPlayer.Character)
-		if hum then
-			pcall(function()
-				hum.WalkSpeed = v and boostedSpeed or normalSpeed
-			end)
-		end
+	addToggle("On Aim / Scope (FOV)", true, function(v)
+		state.aimOnAds = v
 	end)
 
+	addToggle("Show FOV Circle", true, function(v)
+		state.showFov = v
+		updateFovVisual()
+	end)
+
+	local FovRow = Instance.new("Frame")
+	FovRow.Size = UDim2.new(1, -20, 0, 32)
+	FovRow.BackgroundTransparency = 1
+	FovRow.Parent = Body
+
+	local FovMinus = Instance.new("TextButton")
+	FovMinus.Size = UDim2.new(0.25, -2, 1, 0)
+	FovMinus.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+	FovMinus.TextColor3 = Color3.fromRGB(255, 255, 255)
+	FovMinus.Text = "-20"
+	FovMinus.Font = Enum.Font.GothamBold
+	FovMinus.TextSize = 12
+	FovMinus.Parent = FovRow
+
+	local FovLabel = Instance.new("TextLabel")
+	FovLabel.Size = UDim2.new(0.5, 0, 1, 0)
+	FovLabel.Position = UDim2.new(0.25, 0, 0, 0)
+	FovLabel.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+	FovLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	FovLabel.Text = "FOV: " .. fovRadius
+	FovLabel.Font = Enum.Font.GothamSemibold
+	FovLabel.TextSize = 12
+	FovLabel.Parent = FovRow
+
+	local FovPlus = Instance.new("TextButton")
+	FovPlus.Size = UDim2.new(0.25, -2, 1, 0)
+	FovPlus.Position = UDim2.new(0.75, 2, 0, 0)
+	FovPlus.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+	FovPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
+	FovPlus.Text = "+20"
+	FovPlus.Font = Enum.Font.GothamBold
+	FovPlus.TextSize = 12
+	FovPlus.Parent = FovRow
+
+	FovMinus.MouseButton1Click:Connect(function()
+		fovRadius = math.max(30, fovRadius - 20)
+		FovLabel.Text = "FOV: " .. fovRadius
+		updateFovVisual()
+	end)
+
+	FovPlus.MouseButton1Click:Connect(function()
+		fovRadius = math.min(360, fovRadius + 20)
+		FovLabel.Text = "FOV: " .. fovRadius
+		updateFovVisual()
+	end)
+
+	addToggle("Team Check", true, function(v)
+		state.teamCheck = v
+	end)
+
+	addToggle("Ignore Walls", false, function(v)
+		state.ignoreWalls = v
+	end)
+
+	addToggle("Target NPCs", false, function(v)
+		state.targetNpc = v
+	end)
+
+	-- ESP
 	addSection("ESP")
 
-	local function applyHighlight(model, enabled, color, tag)
-		local old = model:FindFirstChild(tag)
-		if old then old:Destroy() end
-		if not enabled then return end
+	local function clearEsp(model, tag)
+		if not model then return end
+		local hl = model:FindFirstChild(tag)
+		if hl then hl:Destroy() end
+		local bb = model:FindFirstChild(tag .. "_Name")
+		if bb then bb:Destroy() end
+	end
+
+	local function applyEsp(model, enabled, fillColor, outlineColor, displayName, tag)
+		clearEsp(model, tag)
+		if not enabled or not model then return end
 
 		local hl = Instance.new("Highlight")
 		hl.Name = tag
-		hl.FillColor = color
-		hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-		hl.FillTransparency = 0.5
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.FillColor = fillColor
+		hl.OutlineColor = outlineColor
+		hl.FillTransparency = 0.65
 		hl.OutlineTransparency = 0
 		hl.Adornee = model
 		hl.Parent = model
+
+		local head = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
+		if head then
+			local bb = Instance.new("BillboardGui")
+			bb.Name = tag .. "_Name"
+			bb.Size = UDim2.new(0, 140, 0, 24)
+			bb.StudsOffset = Vector3.new(0, 2.5, 0)
+			bb.AlwaysOnTop = true
+			bb.Adornee = head
+			bb.Parent = model
+
+			local txt = Instance.new("TextLabel")
+			txt.Size = UDim2.new(1, 0, 1, 0)
+			txt.BackgroundTransparency = 1
+			txt.Text = displayName
+			txt.TextColor3 = outlineColor
+			txt.TextStrokeTransparency = 0.2
+			txt.Font = Enum.Font.GothamBold
+			txt.TextSize = 11
+			txt.Parent = bb
+		end
 	end
 
 	local function refreshPlayerEsp()
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if plr ~= LocalPlayer and plr.Character then
-				applyHighlight(plr.Character, state.playerEsp, Color3.fromRGB(255, 75, 75), "DeltaPlayerESP")
+				local ally = isSameTeam(plr)
+				local fill = ally and Color3.fromRGB(40, 200, 120) or Color3.fromRGB(255, 45, 45)
+				local outline = ally and Color3.fromRGB(120, 255, 170) or Color3.fromRGB(255, 220, 0)
+				applyEsp(plr.Character, state.playerEsp, fill, outline, plr.Name, "DeltaPlayerESP")
 			end
 		end
 	end
 
 	local function refreshNpcEsp()
-		for _, desc in ipairs(Workspace:GetDescendants()) do
-			if desc:IsA("Model") and desc ~= LocalPlayer.Character and desc:FindFirstChildOfClass("Humanoid") then
-				if not Players:GetPlayerFromCharacter(desc) then
-					applyHighlight(desc, state.npcEsp, Color3.fromRGB(255, 175, 0), "DeltaNpcESP")
-				end
+		for _, npc in ipairs(cachedNpcs) do
+			if npc and npc.Parent then
+				applyEsp(npc, state.npcEsp, Color3.fromRGB(255, 130, 0), Color3.fromRGB(255, 255, 255), npc.Name, "DeltaNpcESP")
 			end
 		end
 	end
 
-	addToggle("Player ESP", false, function(v)
+	addToggle("Player ESP (Bright)", false, function(v)
 		state.playerEsp = v
 		refreshPlayerEsp()
 	end)
@@ -217,46 +439,74 @@ local function startHub()
 		refreshNpcEsp()
 	end)
 
-	addSection("Aim")
+	-- MOVEMENT
+	addSection("Movement")
 
-	addToggle("Soft Aimbot", false, function(v)
-		state.aimbot = v
+	addToggle("Noclip (Client)", false, function(v)
+		state.noclip = v
 	end)
 
-	addToggle("Ignore Walls", true, function(v)
-		state.ignoreWalls = v
+	addToggle("Instant Prompt", false, function(v)
+		state.instantPrompt = v
 	end)
 
-	addToggle("Target NPCs", true, function(v)
-		state.targetNpc = v
+	local speedBtn
+	speedBtn = addToggle("Speed (" .. boostedSpeed .. ")", false, function(v)
+		state.speed = v
+		local hum = getHumanoid(LocalPlayer.Character)
+		applySpeed(hum, v and boostedSpeed or normalSpeed)
 	end)
 
-	addSection("Tools")
+	local SpeedRow = Instance.new("Frame")
+	SpeedRow.Size = UDim2.new(1, -20, 0, 32)
+	SpeedRow.BackgroundTransparency = 1
+	SpeedRow.Parent = Body
 
-	local ScanBtn = Instance.new("TextButton")
-	ScanBtn.Size = UDim2.new(1, -20, 0, 32)
-	ScanBtn.BackgroundColor3 = Color3.fromRGB(65, 105, 225)
-	ScanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	ScanBtn.Text = "Scan Nearby Prompts"
-	ScanBtn.Font = Enum.Font.GothamSemibold
-	ScanBtn.TextSize = 12
-	ScanBtn.Parent = Body
+	local SpeedMinus = Instance.new("TextButton")
+	SpeedMinus.Size = UDim2.new(0.25, -2, 1, 0)
+	SpeedMinus.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+	SpeedMinus.TextColor3 = Color3.fromRGB(255, 255, 255)
+	SpeedMinus.Text = "-4"
+	SpeedMinus.Font = Enum.Font.GothamBold
+	SpeedMinus.TextSize = 12
+	SpeedMinus.Parent = SpeedRow
 
-	ScanBtn.MouseButton1Click:Connect(function()
-		local root = getRoot(LocalPlayer.Character)
-		if not root then return end
-		print("=== ROB RUSH NEARBY PROMPTS ===")
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("ProximityPrompt") then
-				local part = obj.Parent and (obj.Parent:IsA("BasePart") and obj.Parent or obj.Parent:FindFirstChildWhichIsA("BasePart", true))
-				if part then
-					local dist = (part.Position - root.Position).Magnitude
-					if dist <= 65 then
-						print(string.format("[%.1fm] %s | Parent: %s", dist, obj.ActionText, obj.Parent.Name))
-					end
-				end
-			end
+	local SpeedValLabel = Instance.new("TextLabel")
+	SpeedValLabel.Size = UDim2.new(0.5, 0, 1, 0)
+	SpeedValLabel.Position = UDim2.new(0.25, 0, 0, 0)
+	SpeedValLabel.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+	SpeedValLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	SpeedValLabel.Text = "WalkSpeed: " .. boostedSpeed
+	SpeedValLabel.Font = Enum.Font.GothamSemibold
+	SpeedValLabel.TextSize = 11
+	SpeedValLabel.Parent = SpeedRow
+
+	local SpeedPlus = Instance.new("TextButton")
+	SpeedPlus.Size = UDim2.new(0.25, -2, 1, 0)
+	SpeedPlus.Position = UDim2.new(0.75, 2, 0, 0)
+	SpeedPlus.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+	SpeedPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
+	SpeedPlus.Text = "+4"
+	SpeedPlus.Font = Enum.Font.GothamBold
+	SpeedPlus.TextSize = 12
+	SpeedPlus.Parent = SpeedRow
+
+	local function refreshSpeedUi()
+		SpeedValLabel.Text = "WalkSpeed: " .. boostedSpeed
+		speedBtn.Text = "Speed (" .. boostedSpeed .. "): " .. (state.speed and "ON" or "OFF")
+		if state.speed then
+			applySpeed(getHumanoid(LocalPlayer.Character), boostedSpeed)
 		end
+	end
+
+	SpeedMinus.MouseButton1Click:Connect(function()
+		boostedSpeed = math.max(16, boostedSpeed - 4)
+		refreshSpeedUi()
+	end)
+
+	SpeedPlus.MouseButton1Click:Connect(function()
+		boostedSpeed = math.min(80, boostedSpeed + 4)
+		refreshSpeedUi()
 	end)
 
 	ProximityPromptService.PromptShown:Connect(function(prompt)
@@ -270,29 +520,35 @@ local function startHub()
 	LocalPlayer.CharacterAdded:Connect(function(char)
 		local hum = char:WaitForChild("Humanoid", 5)
 		if hum and state.speed then
-			pcall(function()
-				hum.WalkSpeed = boostedSpeed
-			end)
+			applySpeed(hum, boostedSpeed)
 		end
 	end)
 
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			plr.CharacterAdded:Connect(function()
+				task.wait(0.3)
+				if state.playerEsp then refreshPlayerEsp() end
+			end)
+		end
+	end
+
 	Players.PlayerAdded:Connect(function(plr)
-		plr.CharacterAdded:Connect(function(char)
-			task.wait(0.2)
-			if state.playerEsp and plr ~= LocalPlayer then
-				applyHighlight(char, true, Color3.fromRGB(255, 75, 75), "DeltaPlayerESP")
-			end
+		plr.CharacterAdded:Connect(function()
+			task.wait(0.3)
+			if state.playerEsp then refreshPlayerEsp() end
 		end)
 	end)
 
-	local function getAimPart(model)
-		if not model then return nil end
-		return model:FindFirstChild("Head")
-			or model:FindFirstChild("HumanoidRootPart")
-			or model:FindFirstChildWhichIsA("BasePart")
+	local function shouldAimNow()
+		if not state.aimbot then return false end
+		if state.manualTriggerHeld then return true end
+		if state.aimOnFire and isFiringOrTouching then return true end
+		if state.aimOnAds and isAimingDownSights() then return true end
+		return false
 	end
 
-	local function canSeeTarget(originPos, targetPart, targetModel)
+	local function isTargetVisible(originPos, targetPart, targetModel)
 		if state.ignoreWalls then
 			return true
 		end
@@ -303,42 +559,46 @@ local function startHub()
 		if targetModel then table.insert(filter, targetModel) end
 		params.FilterDescendantsInstances = filter
 
-		local hit = Workspace:Raycast(originPos, targetPart.Position - originPos, params)
-		return hit == nil
+		local result = Workspace:Raycast(originPos, targetPart.Position - originPos, params)
+		return result == nil
 	end
 
-	local function findBestTarget()
+	local function getClosestTargetInFov()
 		if not Camera then return nil end
-		local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+		local viewport = Camera.ViewportSize
+		local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
 		local bestPart = nil
 		local bestDist = fovRadius
 
-		local candidates = {}
 		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= LocalPlayer and plr.Character and isAlive(plr.Character) then
-				table.insert(candidates, plr.Character)
-			end
-		end
-
-		if state.targetNpc then
-			for _, desc in ipairs(Workspace:GetDescendants()) do
-				if desc:IsA("Model") and desc ~= LocalPlayer.Character and isAlive(desc) then
-					if not Players:GetPlayerFromCharacter(desc) then
-						table.insert(candidates, desc)
+			if plr ~= LocalPlayer and not isSameTeam(plr) and plr.Character and isAlive(plr.Character) then
+				local targetPart = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
+				if targetPart then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+					if onScreen and screenPos.Z > 0 then
+						local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+						if dist2D <= bestDist and isTargetVisible(Camera.CFrame.Position, targetPart, plr.Character) then
+							bestDist = dist2D
+							bestPart = targetPart
+						end
 					end
 				end
 			end
 		end
 
-		for _, model in ipairs(candidates) do
-			local part = getAimPart(model)
-			if part then
-				local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
-				if onScreen and screenPos.Z > 0 then
-					local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-					if dist2D <= bestDist and canSeeTarget(Camera.CFrame.Position, part, model) then
-						bestDist = dist2D
-						bestPart = part
+		if state.targetNpc then
+			for _, npc in ipairs(cachedNpcs) do
+				if npc and npc.Parent and isAlive(npc) then
+					local targetPart = npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart")
+					if targetPart then
+						local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+						if onScreen and screenPos.Z > 0 then
+							local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+							if dist2D <= bestDist and isTargetVisible(Camera.CFrame.Position, targetPart, npc) then
+								bestDist = dist2D
+								bestPart = targetPart
+							end
+						end
 					end
 				end
 			end
@@ -347,15 +607,27 @@ local function startHub()
 		return bestPart
 	end
 
+	local cachedCharParts = {}
+	local function cacheCharacterParts(char)
+		cachedCharParts = {}
+		if not char then return end
+		for _, p in ipairs(char:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(cachedCharParts, p)
+			end
+		end
+	end
+
+	if LocalPlayer.Character then
+		cacheCharacterParts(LocalPlayer.Character)
+	end
+	LocalPlayer.CharacterAdded:Connect(cacheCharacterParts)
+
 	RunService.Stepped:Connect(function()
 		if not state.noclip then return end
-		local char = LocalPlayer.Character
-		if not char then return end
-		for _, obj in ipairs(char:GetDescendants()) do
-			if obj:IsA("BasePart") and obj.CanCollide then
-				pcall(function()
-					obj.CanCollide = false
-				end)
+		for _, part in ipairs(cachedCharParts) do
+			if part and part.Parent and part.CanCollide then
+				part.CanCollide = false
 			end
 		end
 	end)
@@ -364,24 +636,29 @@ local function startHub()
 		if not state.speed then return end
 		local hum = getHumanoid(LocalPlayer.Character)
 		if hum and hum.WalkSpeed ~= boostedSpeed then
-			pcall(function()
-				hum.WalkSpeed = boostedSpeed
-			end)
+			applySpeed(hum, boostedSpeed)
 		end
 	end)
 
 	RunService.RenderStepped:Connect(function()
-		if not state.aimbot or not Camera then return end
-		local targetPart = findBestTarget()
-		if targetPart then
-			local cf = Camera.CFrame
-			local goal = CFrame.lookAt(cf.Position, targetPart.Position)
-			Camera.CFrame = cf:Lerp(goal, math.clamp(smoothness, 0.05, 1))
+		if not shouldAimNow() or not Camera then
+			FovStroke.Color = Color3.fromRGB(0, 220, 255)
+			return
+		end
+
+		local target = getClosestTargetInFov()
+		if target then
+			FovStroke.Color = Color3.fromRGB(80, 255, 130)
+			local current = Camera.CFrame
+			local desired = CFrame.lookAt(current.Position, target.Position)
+			Camera.CFrame = current:Lerp(desired, smoothness)
+		else
+			FovStroke.Color = Color3.fromRGB(0, 220, 255)
 		end
 	end)
 end
 
--- Окно ввода ключа
+-- Окно ключа (ключ: rob)
 local KeyGui = Instance.new("ScreenGui")
 KeyGui.Name = "RobRushKeyGui"
 KeyGui.ResetOnSpawn = false
@@ -389,11 +666,6 @@ KeyGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
 local KeyFrame = Instance.new("Frame")
 KeyFrame.Size = UDim2.new(0, 250, 0, 155)
-KeyFrame.Position = UDim2.new(0.5, -125, 0.5, -77)
-KeyFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-KeyFrame.BorderSizePixel = 0
-KeyFrame.Active = true
-KeyFrame.Draggable = true
 KeyFrame.Parent = KeyGui
 
 local KeyTitle = Instance.new("TextLabel")
